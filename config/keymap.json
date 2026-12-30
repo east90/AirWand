@@ -1,0 +1,32 @@
+{
+  "device": {
+    "peripheralUUID": "",
+    "name": "Chromecast Remote"
+  },
+  "voice": {
+    "enabled": true,
+    "outputDeviceName": "BlackHole 2ch",
+    "gain": 1.2,
+    "saveLastWav": false,
+    "autoFocusInputBox": true,
+    "autoSwitchMic": true,
+    "triggerPreset": "fn_hold"
+  },
+  "buttons": {
+    "up": { "type": "key", "key": "up" },
+    "down": { "type": "key", "key": "down" },
+    "left": { "type": "key", "key": "left" },
+    "right": { "type": "key", "key": "right" },
+    "ok": { "type": "key", "key": "return" },
+    "back": { "type": "key", "key": "escape" },
+    "home": { "type": "media", "action": "play_pause" },
+    "mute": { "type": "media", "action": "mute" },
+    "volume_up": { "type": "media", "action": "volume_up" },
+    "volume_down": { "type": "media", "action": "volume_down" },
+    "youtube": { "type": "app", "target": "/Applications/Gemini.app" },
+    "netflix": { "type": "app", "target": "/Applications/Muse.app" },
+    "power": { "type": "none" },
+    "input": { "type": "app_switcher" },
+    "voice": { "type": "voice" }
+  }
+}

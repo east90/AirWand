@@ -1,0 +1,17 @@
+# macOS / SwiftPM
+.build/
+.swiftpm/
+
+# Windows / Rust
+windows/target/
+windows/.cargo/config.toml
+windows/assets/airwand_hogp_tap.dll
+
+# Distribution & compiled artifacts
+dist/
+*.zip
+*.exe
+*.dll
+*.log
+*.wav
+.DS_Store
