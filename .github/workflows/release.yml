@@ -17,10 +17,10 @@ permissions:
 jobs:
   build-macos:
     name: Build macOS (AirWand.app)
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build and package AirWand.app
         run: |
@@ -34,7 +34,7 @@ jobs:
           cp config/G9N9N-BluetoothLogging.mobileconfig release-artifacts/
 
       - name: Upload macOS artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: airwand-macos
           path: release-artifacts/
@@ -44,7 +44,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust (x86_64-pc-windows-gnu)
         uses: dtolnay/rust-toolchain@stable
@@ -79,7 +79,7 @@ jobs:
           Compress-Archive -Path stage-win\* -DestinationPath release-artifacts\AirWand-Windows-x64.zip -Force
 
       - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: airwand-windows
           path: release-artifacts/
@@ -87,11 +87,11 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [build-macos, build-windows]
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    if: always() && (needs.build-macos.result == 'success' || needs.build-windows.result == 'success') && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
     runs-on: ubuntu-latest
     steps:
       - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: all-artifacts
           merge-multiple: true
