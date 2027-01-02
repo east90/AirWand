@@ -6,6 +6,7 @@ final class BridgeRuntime: @unchecked Sendable {
     private var config: BridgeConfig
     private var isEnabled: Bool = true
     private var isTapVoiceSessionActive: Bool = false
+    private var isVoiceDictationActive: Bool = false
     private let keyInjector = KeyInjector()
     private let dictationController: VoiceDictationController
     private var logMonitor: BTLEServerLogMonitor!
@@ -19,12 +20,19 @@ final class BridgeRuntime: @unchecked Sendable {
         self.voiceManager = ATVVVoiceManager(deviceConfig: config.device, voiceConfig: config.voice)
         self.voiceManager.alwaysKeepRecordingBuffer = (uiModel != nil)
 
+        self.voiceManager.onConnectedRemotesChanged = { [weak self] uuids in
+            self?.handleConnectedRemotesChanged(uuids: uuids)
+        }
+        self.voiceManager.onVoiceStateChanged = { [weak self] active in
+            if let uiModel {
+                Task { @MainActor in uiModel.updateVoiceActive(active) }
+            }
+            self?.handleATVVVoiceStateChanged(active: active)
+        }
+
         if let uiModel {
             self.voiceManager.onConnectionChanged = { connected, message in
                 Task { @MainActor in uiModel.updateConnection(connected: connected, message: message) }
-            }
-            self.voiceManager.onVoiceStateChanged = { active in
-                Task { @MainActor in uiModel.updateVoiceActive(active) }
             }
             self.voiceManager.onVoiceLevel = { level in
                 Task { @MainActor in uiModel.pushVoiceLevel(level) }
@@ -40,9 +48,9 @@ final class BridgeRuntime: @unchecked Sendable {
         }
 
         self.logMonitor = BTLEServerLogMonitor(
-            targetUUID: config.device.peripheralUUID,
-            onButtonEvent: { [weak self] button, pressed in
-                self?.handleButton(button, pressed: pressed)
+            targetUUIDs: config.device.peripheralUUID.isEmpty ? [] : [config.device.peripheralUUID],
+            onButtonEvent: { [weak self] button, pressed, deviceUUID in
+                self?.handleButton(button, pressed: pressed, deviceUUID: deviceUUID)
             },
             onRedactedWarning: {
                 fputs("[Warning] BTLEServer reports are <private>! Install G9N9N-BluetoothLogging.mobileconfig.\n", stderr)
@@ -74,7 +82,56 @@ final class BridgeRuntime: @unchecked Sendable {
         voiceManager.start()
     }
 
-    private func handleButton(_ button: G9N9NButton, pressed: Bool) {
+    private func handleConnectedRemotesChanged(uuids: [String]) {
+        logMonitor.updateTargetUUIDs(uuids)
+    }
+
+    /// Fallback & primary voice-dictation trigger for remotes (such as firmware 26.7)
+    /// that open ATVV audio directly via AUDIO_START/AUDIO_STOP without emitting HID Report #1 0x09.
+    private func handleATVVVoiceStateChanged(active: Bool) {
+        lock.lock()
+        let currentConfig = self.config
+        let enabled = self.isEnabled
+        var shouldStartDictation = false
+        var shouldEndDictation = false
+
+        if active {
+            if enabled && !self.isVoiceDictationActive {
+                self.isVoiceDictationActive = true
+                if currentConfig.voice.resolvedTapToTalk {
+                    self.isTapVoiceSessionActive = true
+                }
+                shouldStartDictation = true
+            }
+        } else {
+            if self.isVoiceDictationActive {
+                self.isVoiceDictationActive = false
+                self.isTapVoiceSessionActive = false
+                shouldEndDictation = true
+            }
+        }
+        lock.unlock()
+
+        if shouldStartDictation {
+            print("[Key] DOWN \(G9N9NButton.voice.displayName) -> voice (ATVV)")
+            if let uiModel {
+                Task { @MainActor in
+                    uiModel.recordButton(.voice, pressed: true, actionDesc: "voice")
+                }
+            }
+            dictationController.handleVoiceKeyDown(config: currentConfig.voice)
+        } else if shouldEndDictation {
+            print("[Key] UP   \(G9N9NButton.voice.displayName) -> voice (ATVV)")
+            if let uiModel {
+                Task { @MainActor in
+                    uiModel.recordButton(.voice, pressed: false, actionDesc: "voice")
+                }
+            }
+            dictationController.handleVoiceKeyUp(config: currentConfig.voice)
+        }
+    }
+
+    private func handleButton(_ button: G9N9NButton, pressed: Bool, deviceUUID: String?) {
         lock.lock()
         let currentConfig = self.config
         let enabled = self.isEnabled
@@ -119,22 +176,51 @@ final class BridgeRuntime: @unchecked Sendable {
                 lock.lock()
                 let shouldStart = !self.isTapVoiceSessionActive
                 self.isTapVoiceSessionActive = shouldStart
+                var triggerDown = false
+                var triggerUp = false
+                if shouldStart {
+                    if !self.isVoiceDictationActive {
+                        self.isVoiceDictationActive = true
+                        triggerDown = true
+                    }
+                } else {
+                    if self.isVoiceDictationActive {
+                        self.isVoiceDictationActive = false
+                        triggerUp = true
+                    }
+                }
                 lock.unlock()
 
                 if shouldStart {
-                    voiceManager.startTapVoiceIfNeeded()
-                    dictationController.handleVoiceKeyDown(config: currentConfig.voice)
+                    voiceManager.startTapVoiceIfNeeded(preferredUUID: deviceUUID)
+                    if triggerDown {
+                        dictationController.handleVoiceKeyDown(config: currentConfig.voice)
+                    }
                 } else {
-                    voiceManager.stopTapVoice()
-                    dictationController.handleVoiceKeyUp(config: currentConfig.voice)
+                    voiceManager.stopTapVoice(preferredUUID: deviceUUID)
+                    if triggerUp {
+                        dictationController.handleVoiceKeyUp(config: currentConfig.voice)
+                    }
                 }
             } else {
                 // Hold-to-Talk (Push-to-Talk): hold while speaking, release to stop
                 if pressed {
-                    dictationController.handleVoiceKeyDown(config: currentConfig.voice)
+                    lock.lock()
+                    let triggerDown = !self.isVoiceDictationActive
+                    self.isVoiceDictationActive = true
+                    lock.unlock()
+                    if triggerDown {
+                        dictationController.handleVoiceKeyDown(config: currentConfig.voice)
+                    }
                 } else {
-                    voiceManager.handleVoiceButtonReleased()
-                    dictationController.handleVoiceKeyUp(config: currentConfig.voice)
+                    voiceManager.handleVoiceButtonReleased(preferredUUID: deviceUUID)
+                    lock.lock()
+                    let triggerUp = self.isVoiceDictationActive
+                    self.isVoiceDictationActive = false
+                    lock.unlock()
+                    if triggerUp {
+                        dictationController.handleVoiceKeyUp(config: currentConfig.voice)
+                    }
                 }
             }
             return

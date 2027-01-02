@@ -22,8 +22,11 @@ cp "config/G9N9N-BluetoothLogging.mobileconfig" "$APP_DIR/Contents/Resources/G9N
 if security find-identity -p codesigning "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null | grep -q "G9N9NBridge Local Dev"; then
     codesign --force --deep --sign "G9N9NBridge Local Dev" "$APP_DIR"
     echo "Signed with stable local identity: G9N9NBridge Local Dev"
+    if ! security find-identity -p codesigning -v "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null | grep -q "G9N9NBridge Local Dev"; then
+        echo "⚠️  Note: 'G9N9NBridge Local Dev' is not yet trusted for Code Signing; run ./scripts/setup_dev_cert.sh once so macOS TCC preserves permissions across rebuilds."
+    fi
 else
     codesign --force --deep --sign - "$APP_DIR"
-    echo "Signed ad-hoc"
+    echo "⚠️  Signed ad-hoc (TCC permissions will reset on rebuild; run ./scripts/setup_dev_cert.sh once for a stable identity)"
 fi
 echo "Built and signed: $PWD/$APP_DIR"

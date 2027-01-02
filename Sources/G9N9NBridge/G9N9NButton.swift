@@ -1,7 +1,7 @@
 import Foundation
 
-/// Button codes empirically captured from G9N9N (firmware 26.2 / 0xFF12 FOTA batch)
-/// Report ID #1, 8-byte payload: byte[0] = button index, 0x00 = all released.
+/// Button codes empirically captured from G9N9N (firmware 26.2 8-byte & firmware 26.7 2-byte payloads)
+/// Report ID #1: byte[0] = button index, 0x00 = all released.
 public enum G9N9NButton: UInt8, CaseIterable, Sendable {
     case power      = 0x01
     case up         = 0x03
